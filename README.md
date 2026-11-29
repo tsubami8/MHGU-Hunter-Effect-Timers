@@ -3,17 +3,17 @@
 
 ## 下载
 
-从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.5.zip`（解压后把 `21-功能-猎人状态计时器` 放进 `mods\`）。源码在本仓库 `source/`。
+从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.5.zip`（解压后把 `EffectTimers` 放进 `mods\`）。源码在本仓库 `source/`。
 
 ## 安装
 
 1. 退出游戏。
-2. 全新安装时，把压缩包中的 `21-功能-猎人状态计时器` 文件夹复制到 `F:\MHGURecomp\mods\`。升级时替换插件 `hunter_effect_timers.nro`，并保留模组目录里已有的 `mhgu_effect_timers.cfg`。如果旧配置还在 Recomp 根目录，而且模组的 `romfs\nativeNX\plugins` 下没有配置，把旧配置移到该目录即可保留设置。
+2. 全新安装时，把压缩包中的 `EffectTimers` 文件夹复制到 `MHGURecomp\mods\`。升级时替换插件 `hunter_effect_timers.nro`，并保留模组目录里已有的 `mhgu_effect_timers.cfg`。如果旧配置还在 Recomp 根目录，而且模组的 `romfs\nativeNX\plugins` 下没有配置，把旧配置移到该目录即可保留设置。
 3. 启动游戏。按 `Insert` 打开 Forge，展开 **Plugin UI → 猎人状态计时器**。英文界面中的名称为 **Hunter Effect Timers**。如果自定义了 Forge 的菜单按键，请用对应的按键。
 
 手柄可从 Recomp 的 **设置 → 模组 → 打开 Forge 菜单** 进入。
 
-使用压缩包中的文件夹名时，插件文件路径为 `F:\MHGURecomp\mods\21-功能-猎人状态计时器\romfs\nativeNX\plugins\hunter_effect_timers.nro`。启动日志出现 `Item name tracking active` 时，道具名称识别已启用。若手工维护的 `mods\load_order.txt` 仅加载列出的模组，请把实际的模组文件夹名加入列表。
+使用压缩包中的文件夹名时，插件文件路径为 `MHGURecomp\mods\EffectTimers\romfs\nativeNX\plugins\hunter_effect_timers.nro`。启动日志出现 `Item name tracking active` 时，道具名称识别已启用。若手工维护的 `mods\load_order.txt` 仅加载列出的模组，请把实际的模组文件夹名加入列表。
 
 ## 设置 HUD
 
@@ -48,14 +48,14 @@
 
 ## 卸载
 
-退出游戏后，从 `mods` 中移除 `21-功能-猎人状态计时器` 文件夹，配置也会随模组文件夹移除。要继续使用模组并恢复原始设置，请在 Forge 菜单中点 **恢复默认**。
+退出游戏后，从 `mods` 中移除 `EffectTimers` 文件夹，配置也会随模组文件夹移除。要继续使用模组并恢复原始设置，请在 Forge 菜单中点 **恢复默认**。
 
 ## 源码
 
 `source` 目录含插件源码。使用 Python 3.9+、支持 ARM 目标的 Clang 和 LLD 可重新构建：
 
 ```powershell
-python source/build.py --output "21-功能-猎人状态计时器/romfs/nativeNX/plugins/hunter_effect_timers.nro"
+python source/build.py --output "EffectTimers/romfs/nativeNX/plugins/hunter_effect_timers.nro"
 ```
 
 首次安装自行构建的插件时，将 `source/mhgu_effect_timers.cfg` 一并复制到插件所在目录。
