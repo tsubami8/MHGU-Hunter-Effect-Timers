@@ -6,7 +6,9 @@
 #define EXPORT __attribute__((visibility("default")))
 #define MAX_EFFECTS 64
 #define ITEM_FILTER_START 32
-#define SETTINGS_VERSION 4u
+#define LEGACY_EFFECT_COUNT 20
+#define LEGACY_ITEM_COUNT 26
+#define SETTINGS_VERSION 5u
 #define RGBA(r, g, b, a) ((uint32_t)(r) | (uint32_t)(g) << 8 | (uint32_t)(b) << 16 | (uint32_t)(a) << 24)
 #define TEXT RGBA(255, 255, 255, 255)
 #define TEXT_OUTLINE RGBA(0, 0, 0, 220)
@@ -32,6 +34,7 @@ typedef struct {
     uint8_t visible[MAX_EFFECTS];
     int row_height, background_transparency;
     int split_columns;
+    uint8_t extra_effects[MAX_EFFECTS - ITEM_FILTER_START];
 } Settings;
 
 typedef struct {
@@ -96,6 +99,13 @@ static void defaults(void)
     settings.split_columns = false;
     settings.enabled = true;
     for (unsigned i = 0; i < MAX_EFFECTS; ++i) settings.visible[i] = true;
+    for (unsigned i = 0; i < sizeof(settings.extra_effects); ++i) settings.extra_effects[i] = true;
+}
+
+static uint8_t *effect_visibility(unsigned index)
+{
+    return index < ITEM_FILTER_START ? &settings.visible[index] :
+                                      &settings.extra_effects[index - ITEM_FILTER_START];
 }
 
 static bool read_settings(const char *path, Settings *stored)
@@ -104,7 +114,8 @@ static bool read_settings(const char *path, Settings *stored)
     if (!file) return false;
 
     const size_t file_sizes[] = {0, offsetof(Settings, row_height), offsetof(Settings, row_height),
-                                offsetof(Settings, split_columns), sizeof(Settings)};
+                                offsetof(Settings, split_columns), offsetof(Settings, extra_effects),
+                                sizeof(Settings)};
     const size_t version_size = sizeof(stored->version);
     bool read = igImFileRead(&stored->version, version_size, 1, file) == 1 &&
                 stored->version >= 1 && stored->version <= SETTINGS_VERSION &&
@@ -133,9 +144,17 @@ static void load_settings(void)
     }
     if (stored.version >= 4) settings.split_columns = stored.split_columns != 0;
     settings.enabled = stored.enabled != 0;
-    for (unsigned i = 0; i < MAX_EFFECTS; ++i) settings.visible[i] = stored.visible[i] != 0;
+    const unsigned saved_effects = stored.version >= 5 ? effect_count : LEGACY_EFFECT_COUNT;
+    const unsigned saved_items = stored.version >= 5 ? item_count : LEGACY_ITEM_COUNT;
+    for (unsigned i = 0; i < saved_effects; ++i) {
+        const uint8_t value = i < ITEM_FILTER_START ? stored.visible[i] : stored.extra_effects[i - ITEM_FILTER_START];
+        *effect_visibility(i) = value != 0;
+    }
+    for (unsigned i = 0; i < saved_items; ++i) {
+        settings.visible[ITEM_FILTER_START + i] = stored.visible[ITEM_FILTER_START + i] != 0;
+    }
     if (stored.version == 1 && ITEM_FILTER_START + item_count <= MAX_EFFECTS) {
-        for (unsigned i = 0; i < item_count; ++i) {
+        for (unsigned i = 0; i < LEGACY_ITEM_COUNT; ++i) {
             settings.visible[ITEM_FILTER_START + i] = settings.visible[items[i].primary_effect];
         }
     }
@@ -172,7 +191,7 @@ static unsigned collect_rows(Row *rows, uintptr_t hunter, bool show_preview)
     for (unsigned i = 0; i < effect_count; ++i) {
         const Effect *effect = &effects[i];
         int item_index = hunter ? game_current_item(hunter, i) : -1;
-        if (show_preview && item_tracking) {
+        if (show_preview) {
             for (unsigned j = 0; j < item_count; ++j) {
                 if (items[j].primary_effect == i && settings.visible[ITEM_FILTER_START + j]) {
                     item_index = (int)j;
@@ -180,8 +199,8 @@ static unsigned collect_rows(Row *rows, uintptr_t hunter, bool show_preview)
                 }
             }
         }
-        const unsigned filter = item_index >= 0 ? ITEM_FILTER_START + (unsigned)item_index : i;
-        if (!settings.visible[filter]) continue;
+        if (item_index >= 0 ? !settings.visible[ITEM_FILTER_START + (unsigned)item_index] :
+                              !*effect_visibility(i)) continue;
         GameTimer timer = game_timer(hunter, i, climate);
         if (show_preview && examples[effect->kind] < 2) {
             timer.seconds = (effect->kind == BUFF ? 147 : 21) - examples[effect->kind]++ * 10;
@@ -382,21 +401,22 @@ static void draw_hud(const Row *rows, unsigned count, bool example)
                 x + width + gap, y, width, line, scale);
 }
 
-static void filter_checkbox(unsigned index, const char *name)
+static void filter_checkbox(uint8_t *setting, const char *name)
 {
-    bool visible = settings.visible[index];
+    bool visible = *setting;
     if (igCheckbox(name, &visible)) {
-        settings.visible[index] = visible;
+        *setting = visible;
         pending_save = true;
     }
 }
 
-static void filter_menu(enum EffectKind kind, const char *heading)
+static void filter_menu(enum EffectKind kind, bool arts, const char *heading)
 {
     if (!igCollapsingHeader_TreeNodeFlags(heading, 0)) return;
     for (unsigned i = 0; i < effect_count; ++i) {
-        if (effects[i].kind != kind) continue;
-        filter_checkbox(i, label(effects[i].english, effects[i].chinese));
+        if (effects[i].kind != kind || (effects[i].format == ART_TIMER) != arts ||
+            effects[i].format == SWORD_OIL) continue;
+        filter_checkbox(effect_visibility(i), label(effects[i].english, effects[i].chinese));
     }
 }
 
@@ -404,7 +424,7 @@ static void item_filter_menu(void)
 {
     if (!igCollapsingHeader_TreeNodeFlags(label("Items by name", "按道具名称筛选"), 0)) return;
     for (unsigned i = 0; i < item_count; ++i) {
-        filter_checkbox(ITEM_FILTER_START + i, label(items[i].english, items[i].chinese));
+        filter_checkbox(&settings.visible[ITEM_FILTER_START + i], label(items[i].english, items[i].chinese));
     }
 }
 
@@ -419,10 +439,10 @@ EXPORT void forge_onLoad(struct PluginInfo *info)
 
 EXPORT void forge_onInit(void)
 {
-    compatible = effect_count <= ITEM_FILTER_START && ITEM_FILTER_START + item_count <= MAX_EFFECTS &&
+    compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= MAX_EFFECTS &&
                  game_init(forge_mem_getMainTextAddr());
     forge_log(compatible ? 1 : 2, "[Hunter Effect Timers] %s",
-              compatible ? "v0.5, MHGU 1.4.0 profile active" : "Unsupported game build");
+              compatible ? "v0.6.1, MHGU 1.4.0 profile active" : "Unsupported game build");
     if (!compatible) return;
     item_tracking = game_track_item_use();
     forge_log(item_tracking ? 1 : 2, "[Hunter Effect Timers] %s",
@@ -474,13 +494,13 @@ EXPORT void forge_onImGuiRender(void)
     pending_save |= igCombo_Str(label("Order", "排序方式"), &settings.sort,
         label("Shortest first\0Longest first\0Buffs first\0Ailments first\0",
               "剩余时间从短到长\0剩余时间从长到短\0增益优先\0异常优先\0"), -1);
-    if (item_tracking) {
-        item_filter_menu();
-    } else {
+    item_filter_menu();
+    if (!item_tracking) {
         igTextUnformatted(label("Item tracking unavailable", "道具名称识别不可用"), 0);
     }
-    filter_menu(BUFF, label("General Buffs", "通用增益效果"));
-    filter_menu(AILMENT, label("Ailments", "异常状态"));
+    filter_menu(BUFF, false, label("General Buffs", "通用增益效果"));
+    filter_menu(BUFF, true, label("Hunter Arts", "持续类狩技"));
+    filter_menu(AILMENT, false, label("Ailments", "异常状态"));
 
     if (igButton(label("Reset defaults", "恢复默认"), (ImVec2){0, 0})) {
         defaults();

@@ -6,7 +6,8 @@
 
 enum EffectKind { BUFF, AILMENT };
 enum TimerFormat { FRAME_FLOAT, DASH_JUICE, HOT_DRINK, COLD_DRINK, POISON_TICKS,
-                   DEFENSE_DOWN, DRAGONBLIGHT, STUN_ROUNDS };
+                   DEFENSE_DOWN, DRAGONBLIGHT, STUN_ROUNDS, SWORD_OIL,
+                   BUBBLE_LIGHT, BUBBLE_HEAVY, ART_TIMER };
 
 typedef struct {
     const char *english;

@@ -23,12 +23,23 @@ enum {
     HAS_ACTIVE_DRAGONHEART = 0x224,
     APPLY_ITEM_EFFECT = 0x2fafc4,
     ACTIVE_ITEM_ID = 0x2520,
+    EQUIPPED_ARTS = 0x240,
+    ART_IS_ACTIVE = 0x198,
+    ART_READ_TIMER = 0x19c,
+    SWORD_AND_SHIELD_VTABLE = 0x174a354,
+    OIL_TYPE = 0x3328,
+    OIL_TIMER = 0x3330,
+    BUBBLE_LIGHT_TIMER = 0x29c4,
+    BUBBLE_HEAVY_FLAG = 0x29c8,
+    BUBBLE_HEAVY_TIMER = 0x29cc,
 };
 
 enum ItemEffect {
     ITEM_DASH, ITEM_ATTACK, ITEM_DEFENSE, ITEM_RECOVERY, ITEM_HOT, ITEM_COLD,
-    ITEM_TRACKING, ITEM_ARTS, ITEM_ALCHEMY_RECOVERY = 18, ITEM_ALCHEMY_GAUGE,
+    ITEM_TRACKING, ITEM_ARTS, ITEM_ALCHEMY_RECOVERY = 18, ITEM_ALCHEMY_GAUGE, ITEM_OIL,
 };
+
+enum { OIL_ITEM_START = 26 };
 
 const Effect effects[] = {
     [ITEM_DASH] = {"Stamina Boost", "强走效果", 0x2904, BUFF, DASH_JUICE},
@@ -51,6 +62,39 @@ const Effect effects[] = {
     {"Stun (max)", "昏厥（最长）", STUN_ROUND_TIMER, AILMENT, STUN_ROUNDS},
     [ITEM_ALCHEMY_RECOVERY] = {"Alchemy Recovery Up", "炼金回复力提升", 0x27f4, BUFF, FRAME_FLOAT},
     [ITEM_ALCHEMY_GAUGE] = {"Alchemy Gauge Boost", "炼金槽积累加快", 0x27fc, BUFF, FRAME_FLOAT},
+    [ITEM_OIL] = {"Sword Oil", "刃药", OIL_TIMER, BUFF, SWORD_OIL},
+    {"Light Bubbleblight", "轻度泡沫", BUBBLE_LIGHT_TIMER, AILMENT, BUBBLE_LIGHT},
+    {"Heavy Bubbleblight", "重度泡沫", BUBBLE_HEAVY_TIMER, AILMENT, BUBBLE_HEAVY},
+    // For three-level arts, the offset field is the first of three consecutive art IDs.
+    {"Heal Gain", "治愈增益", 3, BUFF, ART_TIMER},
+    {"Escape Runner", "逃跑者", 4, BUFF, ART_TIMER},
+    {"Hunter's Oasis", "猎手的绿洲", 5, BUFF, ART_TIMER},
+    {"Mass Combiner", "完美调和", 6, BUFF, ART_TIMER},
+    {"Castle Walls", "钢铁之躯", 8, BUFF, ART_TIMER},
+    {"Fortress Walls", "金刚之躯", 9, BUFF, ART_TIMER},
+    {"Chaos Oil", "混沌刃药", 32, BUFF, ART_TIMER},
+    {"Provoke", "强势挑衅", 38, BUFF, ART_TIMER},
+    {"Impact Press", "冲击浪潮", 44, BUFF, ART_TIMER},
+    {"Enraged Guard", "格挡蓄能", 53, BUFF, ART_TIMER},
+    {"Healing Shield", "治愈盾", 56, BUFF, ART_TIMER},
+    {"Guns Blazing", "加速浴", 62, BUFF, ART_TIMER},
+    {"Unhinged Spirit", "练气解放圆月斩", 98, BUFF, ART_TIMER},
+    {"Devouring Demon", "妖刀罗刹", 104, BUFF, ART_TIMER},
+    {"Tempest Axe", "暴风狂斧", 116, BUFF, ART_TIMER},
+    {"Dragon Breath", "龙之气息", 125, BUFF, ART_TIMER},
+    {"Haste Rain", "疾时雨", 134, BUFF, ART_TIMER},
+    {"Blade Wire", "钢缆箭刃", 137, BUFF, ART_TIMER},
+    {"Wolf's Maw", "兽魂附身【饿狼】", 149, BUFF, ART_TIMER},
+    {"Harmonize", "余音绕梁", 161, BUFF, ART_TIMER},
+    {"Invigoration", "灵活演奏", 164, BUFF, ART_TIMER},
+    {"Swarm", "斗虫缠身", 170, BUFF, ART_TIMER},
+    {"Bug Majeure", "猎虫觉醒", 176, BUFF, ART_TIMER},
+    {"Limit Breaker", "突破限制", 182, BUFF, ART_TIMER},
+    {"Healing Phial", "治愈瓶", 185, BUFF, ART_TIMER},
+    // Heavy Polish is set by the sharpening completion handler. Trump Card is
+    // set during large-monster openings. Both use the standard frame decay.
+    {"Heavy Polish", "刚刃打磨", 0x277c, BUFF, FRAME_FLOAT},
+    {"Trump Card", "杀手锏", 0x27d8, BUFF, FRAME_FLOAT},
 };
 
 const unsigned effect_count = sizeof(effects) / sizeof(effects[0]);
@@ -89,6 +133,10 @@ const Item items[] = {
     {49, ITEM_DASH, "Rare Steak", "半生肉"},
     {50, ITEM_DASH, "Well-done Steak", "烤熟的肉"},
     {256, ITEM_ALCHEMY_GAUGE, "Alchemy Booster", "炼金摇摇药"},
+    [OIL_ITEM_START] = {94, ITEM_OIL, "Affinity Oil", "会心刃药"},
+    {95, ITEM_OIL, "Destroyer Oil", "重击刃药"},
+    {96, ITEM_OIL, "Stamina Oil", "减气刃药"},
+    {97, ITEM_OIL, "Mind's Eye Oil", "心眼刃药"},
 };
 
 const unsigned item_count = sizeof(items) / sizeof(items[0]);
@@ -156,6 +204,13 @@ static unsigned read_byte(uintptr_t address)
     return *(const volatile uint8_t *)address;
 }
 
+static unsigned sword_oil(uintptr_t hunter)
+{
+    if (read_word(hunter) != main_base + SWORD_AND_SHIELD_VTABLE) return 0;
+    const unsigned kind = read_word(hunter + OIL_TYPE);
+    return kind <= 4 ? kind : 0;
+}
+
 bool game_init(uintptr_t main_text)
 {
     if (!main_text ||
@@ -196,6 +251,10 @@ static void refresh_item_sources(uintptr_t hunter)
 
 int game_current_item(uintptr_t hunter, unsigned effect_index)
 {
+    if (hunter && effect_index == ITEM_OIL) {
+        const unsigned oil = sword_oil(hunter);
+        return oil ? OIL_ITEM_START + (int)oil - 1 : -1;
+    }
     if (hunter != tracked_hunter) return -1;
     for (unsigned i = 0; i < ITEM_EFFECT_COUNT; ++i) {
         if (item_effects[i] == effect_index) return item_sources[i].item_plus_one - 1;
@@ -275,7 +334,39 @@ static bool dash_drains_twice_as_fast(uintptr_t hunter)
            hunter_flag(hunter, HAS_DUAL_BLADES_DEMON_MODE);
 }
 
-static float read_timer(uintptr_t hunter, const Effect *effect, uint16_t *slot)
+static float read_art_timer(uintptr_t hunter, unsigned first_id, uint16_t *slot, float *total)
+{
+    const uintptr_t equip = read_word(hunter + HUNTER_EQUIPMENT);
+    const uintptr_t vtable = read_word(hunter);
+    if (!equip || !vtable) return 0;
+
+    // Same active-state and gauge calls as the native Hunter Arts panel (0x84cfc0).
+    typedef int (*ArtIsActive)(uintptr_t, unsigned);
+    typedef void (*ReadArtTimer)(uintptr_t, unsigned, float *, float *);
+    const ArtIsActive active = (ArtIsActive)(uintptr_t)read_word(vtable + ART_IS_ACTIVE);
+    const ReadArtTimer read = (ReadArtTimer)(uintptr_t)read_word(vtable + ART_READ_TIMER);
+    if (!active || !read) return 0;
+    const unsigned levels = first_id <= 10 ? 1 : 3;
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned id = (unsigned)read_short(equip + EQUIPPED_ARTS + i * sizeof(uint16_t));
+        if (id < first_id || id - first_id >= levels || active(hunter, id) != 1) continue;
+        float remaining = 0;
+        *slot = (uint16_t)id;
+        read(hunter, id, &remaining, total);
+        return remaining;
+    }
+    return 0;
+}
+
+static bool has_heavy_bubble(uintptr_t hunter)
+{
+    if (read_word(hunter + BUBBLE_HEAVY_FLAG)) return true;
+    const unsigned action = (unsigned)read_short(hunter + ACTION_NUMBER);
+    return read_short(hunter + ACTION_GROUP) == 0x40 &&
+           action >= 0x79 && action <= 0x82 && (0x3fb & (1u << (action - 0x79)));
+}
+
+static float read_timer(uintptr_t hunter, const Effect *effect, uint16_t *slot, float *total)
 {
     float frames;
     *slot = effect->offset;
@@ -288,7 +379,16 @@ static float read_timer(uintptr_t hunter, const Effect *effect, uint16_t *slot)
         const unsigned rounds = read_byte(hunter + STUN_ROUNDS_LEFT);
         if (rounds == 0 || rounds > 4) return 0;
         frames = (rounds - 1) * 750.0f + read_frame_timer(hunter + effect->offset);
+    } else if (effect->format == SWORD_OIL) {
+        const unsigned oil = sword_oil(hunter);
+        if (!oil) return 0;
+        *slot += (uint16_t)oil;
+        frames = read_frame_timer(hunter + OIL_TIMER);
+    } else if (effect->format == ART_TIMER) {
+        frames = read_art_timer(hunter, effect->offset, slot, total);
     } else {
+        if (effect->format == BUBBLE_LIGHT && has_heavy_bubble(hunter)) return 0;
+        if (effect->format == BUBBLE_HEAVY && !has_heavy_bubble(hunter)) return 0;
         frames = read_frame_timer(hunter + effect->offset);
         if (effect->format == DEFENSE_DOWN && !(frames > 0)) {
             *slot = 0x28c8;
@@ -311,8 +411,10 @@ void game_update_timers(void)
 
     for (unsigned i = 0; i < effect_count; ++i) {
         uint16_t slot;
-        const float remaining = read_timer(hunter, &effects[i], &slot);
+        float total = 0;
+        const float remaining = read_timer(hunter, &effects[i], &slot, &total);
         store_timer(i, slot, remaining, false);
+        if (remaining > 0 && total >= remaining && total <= 216000) timers[i].total = total;
     }
 }
 
