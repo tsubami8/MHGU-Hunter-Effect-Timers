@@ -442,7 +442,7 @@ EXPORT void forge_onInit(void)
     compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= MAX_EFFECTS &&
                  game_init(forge_mem_getMainTextAddr());
     forge_log(compatible ? 1 : 2, "[Hunter Effect Timers] %s",
-              compatible ? "v0.6.1, MHGU 1.4.0 profile active" : "Unsupported game build");
+              compatible ? "v0.6.2, MHGU 1.4.0 profile active" : "Unsupported game build");
     if (!compatible) return;
     item_tracking = game_track_item_use();
     forge_log(item_tracking ? 1 : 2, "[Hunter Effect Timers] %s",
@@ -466,12 +466,13 @@ EXPORT void forge_onImGuiInit(void *ctx, void *alloc, void *free)
 EXPORT void forge_onImGuiRender(void)
 {
     update_language();
-    if (!igCollapsingHeader_TreeNodeFlags(
-            label("Hunter Effect Timers###hunter_effect_timers", "猎人状态计时器###hunter_effect_timers"), 0)) return;
+    if (!igTreeNode_Str(
+            label("Hunter Effect Timers###hunter_effect_timers", "猎人状态计时器###hunter_effect_timers"))) return;
     editing_settings = true;
 
     if (!compatible) {
         igTextUnformatted(label("Unsupported game build", "当前游戏版本不受支持"), 0);
+        igTreePop();
         return;
     }
 
@@ -509,6 +510,7 @@ EXPORT void forge_onImGuiRender(void)
     igSameLine(0, -1);
     if (igButton(label("Save settings", "保存设置"), (ImVec2){0, 0})) save_settings();
     if (save_failed) igTextUnformatted(label("Could not save settings", "设置保存失败"), 0);
+    igTreePop();
 }
 
 EXPORT void forge_onImGuiFreeRender(void)

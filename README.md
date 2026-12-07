@@ -1,9 +1,9 @@
-# 猎人状态计时器 v0.6.1
+# 猎人状态计时器 v0.6.2
 适用于游戏数据为 MHGU 1.4.0、内置 Forge 2.0 的 Windows 版 MHGU Recomp。
 
 ## 下载
 
-从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.6.1.zip`（解压后把 `EffectTimers` 放进 `mods\`）。源码在本仓库 `source/`。
+从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.6.2.zip`（解压后把 `EffectTimers` 放进 `mods\`）。源码在本仓库 `source/`。
 
 ## 安装
 

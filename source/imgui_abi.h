@@ -30,6 +30,8 @@ bool igCheckbox(const char *label, bool *value);
 bool igSliderInt(const char *label, int *value, int min, int max,
                  const char *format, int flags);
 bool igCombo_Str(const char *label, int *value, const char *items, int popup_height);
+bool igTreeNode_Str(const char *label);
+void igTreePop(void);
 bool igCollapsingHeader_TreeNodeFlags(const char *label, int flags);
 bool igButton(const char *label, ImVec2 size);
 void igSameLine(float offset, float spacing);
