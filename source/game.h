@@ -7,7 +7,11 @@
 enum EffectKind { BUFF, AILMENT };
 enum TimerFormat { FRAME_FLOAT, DASH_JUICE, HOT_DRINK, COLD_DRINK, POISON_TICKS,
                    DEFENSE_DOWN, DRAGONBLIGHT, STUN_ROUNDS, SWORD_OIL,
-                   BUBBLE_LIGHT, BUBBLE_HEAVY, ART_TIMER };
+                   BUBBLE_LIGHT, BUBBLE_HEAVY, ART_TIMER, RESISTANCE_DOWN,
+                   BLAST, BLEED, FRENZY, LEECHES, DROWSY, ASLEEP, PARALYSIS,
+                   BIND, MUCUS, CONFUSION };
+
+enum ProgressKind { TIME_LEFT, COUNTER, STATUS_ONLY };
 
 typedef struct {
     const char *english;
@@ -27,7 +31,11 @@ typedef struct {
 typedef struct {
     float seconds;
     float fraction;
+    enum ProgressKind kind;
+    unsigned current, maximum;
 } GameTimer;
+
+const char *game_effect_name(uintptr_t hunter, unsigned index, bool chinese);
 
 extern const Effect effects[];
 extern const unsigned effect_count;

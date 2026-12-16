@@ -4,11 +4,13 @@
 #include <stddef.h>
 
 #define EXPORT __attribute__((visibility("default")))
-#define MAX_EFFECTS 64
+#define MAX_EFFECTS 80
+#define LEGACY_FILTER_SLOTS 64
+#define V5_EFFECT_COUNT 50
 #define ITEM_FILTER_START 32
 #define LEGACY_EFFECT_COUNT 20
 #define LEGACY_ITEM_COUNT 26
-#define SETTINGS_VERSION 5u
+#define SETTINGS_VERSION 6u
 #define RGBA(r, g, b, a) ((uint32_t)(r) | (uint32_t)(g) << 8 | (uint32_t)(b) << 16 | (uint32_t)(a) << 24)
 #define TEXT RGBA(255, 255, 255, 255)
 #define TEXT_OUTLINE RGBA(0, 0, 0, 220)
@@ -31,7 +33,7 @@ typedef struct {
     uint32_t version;
     int x, y, scale, sort;
     uint8_t enabled;
-    uint8_t visible[MAX_EFFECTS];
+    uint8_t visible[LEGACY_FILTER_SLOTS];
     int row_height, background_transparency;
     int split_columns;
     uint8_t extra_effects[MAX_EFFECTS - ITEM_FILTER_START];
@@ -40,8 +42,7 @@ typedef struct {
 typedef struct {
     unsigned index;
     int item_index;
-    float seconds;
-    float fraction;
+    GameTimer timer;
 } Row;
 
 typedef struct {
@@ -98,7 +99,7 @@ static void defaults(void)
     settings.background_transparency = 45;
     settings.split_columns = false;
     settings.enabled = true;
-    for (unsigned i = 0; i < MAX_EFFECTS; ++i) settings.visible[i] = true;
+    for (unsigned i = 0; i < sizeof(settings.visible); ++i) settings.visible[i] = true;
     for (unsigned i = 0; i < sizeof(settings.extra_effects); ++i) settings.extra_effects[i] = true;
 }
 
@@ -115,6 +116,7 @@ static bool read_settings(const char *path, Settings *stored)
 
     const size_t file_sizes[] = {0, offsetof(Settings, row_height), offsetof(Settings, row_height),
                                 offsetof(Settings, split_columns), offsetof(Settings, extra_effects),
+                                offsetof(Settings, extra_effects) + LEGACY_FILTER_SLOTS - ITEM_FILTER_START,
                                 sizeof(Settings)};
     const size_t version_size = sizeof(stored->version);
     bool read = igImFileRead(&stored->version, version_size, 1, file) == 1 &&
@@ -144,7 +146,8 @@ static void load_settings(void)
     }
     if (stored.version >= 4) settings.split_columns = stored.split_columns != 0;
     settings.enabled = stored.enabled != 0;
-    const unsigned saved_effects = stored.version >= 5 ? effect_count : LEGACY_EFFECT_COUNT;
+    const unsigned saved_effects = stored.version >= 6 ? effect_count :
+                                   stored.version == 5 ? V5_EFFECT_COUNT : LEGACY_EFFECT_COUNT;
     const unsigned saved_items = stored.version >= 5 ? item_count : LEGACY_ITEM_COUNT;
     for (unsigned i = 0; i < saved_effects; ++i) {
         const uint8_t value = i < ITEM_FILTER_START ? stored.visible[i] : stored.extra_effects[i - ITEM_FILTER_START];
@@ -153,7 +156,7 @@ static void load_settings(void)
     for (unsigned i = 0; i < saved_items; ++i) {
         settings.visible[ITEM_FILTER_START + i] = stored.visible[ITEM_FILTER_START + i] != 0;
     }
-    if (stored.version == 1 && ITEM_FILTER_START + item_count <= MAX_EFFECTS) {
+    if (stored.version == 1 && ITEM_FILTER_START + item_count <= LEGACY_FILTER_SLOTS) {
         for (unsigned i = 0; i < LEGACY_ITEM_COUNT; ++i) {
             settings.visible[ITEM_FILTER_START + i] = settings.visible[items[i].primary_effect];
         }
@@ -179,7 +182,9 @@ static bool precedes(Row a, Row b)
     enum EffectKind second = effects[b.index].kind;
     if (first != second && settings.sort == BUFF_FIRST) return first == BUFF;
     if (first != second && settings.sort == AILMENT_FIRST) return first == AILMENT;
-    return settings.sort == LONGEST ? a.seconds > b.seconds : a.seconds < b.seconds;
+    if (a.timer.kind != b.timer.kind) return a.timer.kind < b.timer.kind;
+    if (a.timer.kind != TIME_LEFT) return false;
+    return settings.sort == LONGEST ? a.timer.seconds > b.timer.seconds : a.timer.seconds < b.timer.seconds;
 }
 
 static unsigned collect_rows(Row *rows, uintptr_t hunter, bool show_preview)
@@ -203,12 +208,20 @@ static unsigned collect_rows(Row *rows, uintptr_t hunter, bool show_preview)
                               !*effect_visibility(i)) continue;
         GameTimer timer = game_timer(hunter, i, climate);
         if (show_preview && examples[effect->kind] < 2) {
-            timer.seconds = (effect->kind == BUFF ? 147 : 21) - examples[effect->kind]++ * 10;
-            timer.fraction = preview_ratios[count];
+            const unsigned sample = examples[effect->kind]++;
+            timer = (GameTimer){.seconds = (effect->kind == BUFF ? 147 : 21) - sample * 10,
+                                .fraction = preview_ratios[examples[BUFF] + examples[AILMENT] - 1]};
+            switch (effect->format) {
+            case BLAST: timer = (GameTimer){.kind = COUNTER, .current = 4, .maximum = 6, .fraction = 4.0f / 6}; break;
+            case BLEED: timer = (GameTimer){.kind = COUNTER, .current = 2, .maximum = 4, .fraction = 0.5f}; break;
+            case FRENZY: timer = (GameTimer){.kind = COUNTER, .current = 38, .maximum = 100, .fraction = 0.38f}; break;
+            case LEECHES: timer = (GameTimer){.kind = STATUS_ONLY}; break;
+            default: break;
+            }
         }
-        if (!(timer.seconds > 0)) continue;
+        if (timer.kind == TIME_LEFT && !(timer.seconds > 0)) continue;
 
-        const Row row = {i, item_index, timer.seconds, timer.fraction};
+        const Row row = {i, item_index, timer};
         unsigned pos = count++;
         while (pos && precedes(row, rows[pos - 1])) {
             rows[pos] = rows[pos - 1];
@@ -294,10 +307,29 @@ static void draw_label(ImDrawList *draw, ImFont *font, float size, float x, floa
     ImDrawList_AddText_FontPtr(draw, font, size, (ImVec2){x, y}, TEXT, text, 0, 0, 0);
 }
 
-static void format_progress(float seconds, unsigned percent, char text[16])
+static char *append_count(char *out, unsigned value)
 {
+    if (value >= 100) *out++ = '0' + (char)(value / 100);
+    if (value >= 10) *out++ = '0' + (char)(value / 10 % 10);
+    *out++ = '0' + (char)(value % 10);
+    *out = 0;
+    return out;
+}
+
+static void format_progress(GameTimer timer, unsigned percent, char text[16])
+{
+    if (timer.kind == STATUS_ONLY) {
+        append_text(text, "--");
+        return;
+    }
+    if (timer.kind == COUNTER) {
+        char *next = append_count(text, timer.current);
+        *next++ = '/';
+        append_count(next, timer.maximum);
+        return;
+    }
     char time[7];
-    format_time(seconds, time);
+    format_time(timer.seconds, time);
     char *end = append_text(text, time + (time[0] == '0' ? 1 : 0));
     end = append_text(end, "  (");
     if (percent == 100) *end++ = '1';
@@ -306,7 +338,7 @@ static void format_progress(float seconds, unsigned percent, char text[16])
     append_text(end, "%)");
 }
 
-static void draw_column(ImDrawList *draw, ImFont *font, const Row *rows, unsigned visible,
+static void draw_column(uintptr_t hunter, ImDrawList *draw, ImFont *font, const Row *rows, unsigned visible,
                         float x, float y, float width, float line, float scale)
 {
     if (!visible) return;
@@ -328,7 +360,7 @@ static void draw_column(ImDrawList *draw, ImFont *font, const Row *rows, unsigne
         const Effect *effect = &effects[rows[i].index];
         const bool ailment = effect->kind == AILMENT;
         const FrameColors frame = ailment ? ailment_frame : buff_frame;
-        const float ratio = clamp(rows[i].fraction, 0, 1);
+        const float ratio = clamp(rows[i].timer.fraction, 0, 1);
         const unsigned percent = (unsigned)(ratio * 100.0f + 0.5f);
         const uint32_t fill = percent >= 51 ? HP_GREEN : (percent >= 25 ? HP_YELLOW : HP_RED);
         fill_rect(draw, fill_left, top, fill_left + (fill_right - fill_left) * ratio, top + line, fill);
@@ -339,7 +371,7 @@ static void draw_column(ImDrawList *draw, ImFont *font, const Row *rows, unsigne
         previous_ailment = ailment;
 
         const int item_index = rows[i].item_index;
-        const char *effect_name = label(effect->english, effect->chinese);
+        const char *effect_name = game_effect_name(hunter, rows[i].index, chinese);
         const char *name = item_index < 0 ? effect_name : label(items[item_index].english, items[item_index].chinese);
         char full_name[96];
         if (shared_item(rows, visible, i)) {
@@ -350,7 +382,7 @@ static void draw_column(ImDrawList *draw, ImFont *font, const Row *rows, unsigne
         }
 
         char progress[16];
-        format_progress(rows[i].seconds, percent, progress);
+        format_progress(rows[i].timer, percent, progress);
         const float padding = stroke * 4;
         const float content_width = fill_right - fill_left - padding * 3;
         const float name_em = igCalcTextSize(name, 0, false, -1).x / base_font;
@@ -363,7 +395,7 @@ static void draw_column(ImDrawList *draw, ImFont *font, const Row *rows, unsigne
     draw_rule(draw, x, right, y + visible * line - stroke, stroke, previous_ailment ? ailment_frame : buff_frame);
 }
 
-static void draw_hud(const Row *rows, unsigned count, bool example)
+static void draw_hud(uintptr_t hunter, const Row *rows, unsigned count, bool example)
 {
     const ImGuiViewportPrefix *viewport = igGetMainViewport();
     if (!viewport || !(viewport->size.x >= 40 && viewport->size.y >= 12)) return;
@@ -385,7 +417,7 @@ static void draw_hud(const Row *rows, unsigned count, bool example)
     const float space = viewport->pos.y + viewport->size.y - y;
     const unsigned max_visible = (unsigned)clamp((space + 0.01f) / line, 1, count);
     if (!settings.split_columns) {
-        draw_column(draw, font, rows, max_visible, x, y, width, line, scale);
+        draw_column(hunter, draw, font, rows, max_visible, x, y, width, line, scale);
         return;
     }
 
@@ -395,9 +427,9 @@ static void draw_hud(const Row *rows, unsigned count, bool example)
         if (effects[rows[i].index].kind == BUFF) buffs[buff_count++] = rows[i];
         else ailments[ailment_count++] = rows[i];
     }
-    draw_column(draw, font, buffs, buff_count < max_visible ? buff_count : max_visible,
+    draw_column(hunter, draw, font, buffs, buff_count < max_visible ? buff_count : max_visible,
                 x, y, width, line, scale);
-    draw_column(draw, font, ailments, ailment_count < max_visible ? ailment_count : max_visible,
+    draw_column(hunter, draw, font, ailments, ailment_count < max_visible ? ailment_count : max_visible,
                 x + width + gap, y, width, line, scale);
 }
 
@@ -439,10 +471,10 @@ EXPORT void forge_onLoad(struct PluginInfo *info)
 
 EXPORT void forge_onInit(void)
 {
-    compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= MAX_EFFECTS &&
+    compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= LEGACY_FILTER_SLOTS &&
                  game_init(forge_mem_getMainTextAddr());
     forge_log(compatible ? 1 : 2, "[Hunter Effect Timers] %s",
-              compatible ? "v0.6.2, MHGU 1.4.0 profile active" : "Unsupported game build");
+              compatible ? "v0.7.0, MHGU 1.4.0 profile active" : "Unsupported game build");
     if (!compatible) return;
     item_tracking = game_track_item_use();
     forge_log(item_tracking ? 1 : 2, "[Hunter Effect Timers] %s",
@@ -527,5 +559,5 @@ EXPORT void forge_onImGuiFreeRender(void)
 
     Row rows[MAX_EFFECTS];
     const unsigned count = collect_rows(rows, hunter, example);
-    if (count) draw_hud(rows, count, example);
+    if (count) draw_hud(hunter, rows, count, example);
 }

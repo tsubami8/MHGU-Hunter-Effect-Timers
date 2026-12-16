@@ -13,6 +13,7 @@ enum {
     HUNTER_ZONE = 0x1054,
     HUNTER_HP = 0x13d6,
     HUNTER_EQUIPMENT = 0x13c4,
+    ACTION_PHASE = 5,
     ACTION_GROUP = 0x2506,
     ACTION_NUMBER = 0x250a,
     STUN_ROUND_TIMER = 0x2528,
@@ -95,6 +96,22 @@ const Effect effects[] = {
     // set during large-monster openings. Both use the standard frame decay.
     {"Heavy Polish", "刚刃打磨", 0x277c, BUFF, FRAME_FLOAT},
     {"Trump Card", "杀手锏", 0x27d8, BUFF, FRAME_FLOAT},
+    // Preserve the existing Forge filter indices by appending new entries.
+    {"Stench", "恶臭", 0x28dc, AILMENT, FRAME_FLOAT},
+    {"Blastblight", "爆破异常", 0x28e8, AILMENT, BLAST},
+    {"Bleeding", "裂伤", 0x29b8, AILMENT, BLEED},
+    {"Frenzy buildup", "狂龙感染", 0x2984, AILMENT, FRENZY},
+    {"Confusion", "混乱", 0x28bc, AILMENT, CONFUSION},
+    {"All Res Down", "全属性耐性下降", 0x28c4, AILMENT, RESISTANCE_DOWN},
+    {"Drowsiness", "睡意", 0x28a8, AILMENT, DROWSY},
+    {"Sleep", "睡眠", 0x2528, AILMENT, ASLEEP},
+    {"Paralysis", "麻痹", 0x28b4, AILMENT, PARALYSIS},
+    {"Snowman", "雪人", 0x2928, AILMENT, BIND},
+    {"Muddy", "满身泥巴", 0x2930, AILMENT, BIND},
+    {"Webbed", "丝线束缚", 0x2938, AILMENT, BIND},
+    {"Mucus Smear", "浑身黏液", 0x2964, AILMENT, MUCUS},
+    {"Ossified", "浑身是骨", 0x2944, AILMENT, BIND},
+    {"Bloodsuck", "吸血", 0x2978, AILMENT, LEECHES},
 };
 
 const unsigned effect_count = sizeof(effects) / sizeof(effects[0]);
@@ -366,11 +383,79 @@ static bool has_heavy_bubble(uintptr_t hunter)
            action >= 0x79 && action <= 0x82 && (0x3fb & (1u << (action - 0x79)));
 }
 
+const char *game_effect_name(uintptr_t hunter, unsigned index, bool chinese)
+{
+    const Effect *effect = &effects[index];
+    // Element severity occupies two bits per element in the same order as the HUD.
+    if (hunter && effect->offset >= 0x28ec && effect->offset <= 0x2900) {
+        static const char *const names[5][4] = {
+            {"Fireblight S", "Fireblight L", "火属性异常（小）", "火属性异常（大）"},
+            {"Waterblight S", "Waterblight L", "水属性异常（小）", "水属性异常（大）"},
+            {"Thunderblight S", "Thunderblight L", "雷属性异常（小）", "雷属性异常（大）"},
+            {"Iceblight S", "Iceblight L", "冰属性异常（小）", "冰属性异常（大）"},
+            {"Dragonblight S", "Dragonblight L", "龙属性异常（小）", "龙属性异常（大）"},
+        };
+        const unsigned element = effect->offset == 0x28ec ? 0 : 1 + (effect->offset - 0x28f4) / 4;
+        const unsigned level = (read_word(hunter + 0x2850) >> (element * 2)) & 3;
+        if (level == 1 || level == 2) return names[element][(chinese ? 2 : 0) + level - 1];
+    }
+    if (hunter && effect->format == POISON_TICKS) {
+        const unsigned flags = read_word(hunter + 0x2770);
+        if (flags & 0x10000000) return chinese ? "剧毒" : "Deadly Poison";
+        if (flags & 0x10000) return chinese ? "猛毒" : "Noxious Poison";
+    }
+    if (hunter && effect->format == DEFENSE_DOWN) {
+        if (read_frame_timer(hunter + 0x28cc) > 0) return chinese ? "防御力下降（大）" : "Defense Down L";
+        return chinese ? "防御力下降（小）" : "Defense Down S";
+    }
+    return chinese ? effect->chinese : effect->english;
+}
+
+static unsigned damage_action(uintptr_t hunter)
+{
+    if (read_short(hunter + ACTION_GROUP) != 0x40) return 0;
+    return (unsigned)read_short(hunter + ACTION_NUMBER);
+}
+
+// The native icon dispatcher also checks actions during bind transitions.
+static bool bound(uintptr_t hunter, unsigned timer)
+{
+    if (read_word(hunter + timer - 4)) return true;
+    const unsigned action = damage_action(hunter);
+    switch (timer) {
+    case 0x2928:
+        return action == 0x3f || (action >= 0x27 && action <= 0x2f && action != 0x29);
+    case 0x2930:
+        return action >= 0x35 && action <= 0x3e && action != 0x37;
+    case 0x2938:
+        return action == 0x42 || (action >= 0x44 && action <= 0x49);
+    case 0x2944:
+        return action == 0x8c || (action >= 0x66 && action <= 0x6f && action != 0x68);
+    default:
+        return false;
+    }
+}
+
 static float read_timer(uintptr_t hunter, const Effect *effect, uint16_t *slot, float *total)
 {
     float frames;
     *slot = effect->offset;
-    if (effect->format == POISON_TICKS) {
+    if (effect->format == BLAST || effect->format == BLEED ||
+        effect->format == FRENZY || effect->format == LEECHES) return 0;
+    if (effect->format == DROWSY) {
+        const unsigned action = damage_action(hunter);
+        if (action != 0x1b && action != 0x1c && !read_word(hunter + 0x28a4)) return 0;
+        // Both drowsy actions advance this gauge to 400 before sleep begins.
+        frames = 400.0f - read_frame_timer(hunter + effect->offset);
+    } else if (effect->format == ASLEEP) {
+        // The shared action timer only belongs to sleep after the fall animation.
+        if (damage_action(hunter) != 0x1d || read_byte(hunter + ACTION_PHASE) != 2) return 0;
+        frames = read_frame_timer(hunter + effect->offset);
+    } else if (effect->format == PARALYSIS) {
+        const unsigned action = damage_action(hunter);
+        if (!(action >= 0x1e && action <= 0x20) && action != 0x71 && action != 0x72) return 0;
+        frames = read_frame_timer(hunter + effect->offset);
+    } else if (effect->format == POISON_TICKS) {
         const int ticks = read_short(hunter + effect->offset);
         if (ticks <= 0) return 0;
         frames = (ticks - 1) * 60.0f + read_frame_timer(hunter + 0x2890);
@@ -387,11 +472,14 @@ static float read_timer(uintptr_t hunter, const Effect *effect, uint16_t *slot, 
     } else if (effect->format == ART_TIMER) {
         frames = read_art_timer(hunter, effect->offset, slot, total);
     } else {
+        if (effect->format == CONFUSION && !read_word(hunter + 0x28b8)) return 0;
+        if (effect->format == BIND && !bound(hunter, effect->offset)) return 0;
+        if (effect->format == MUCUS && bound(hunter, 0x2944)) return 0;
         if (effect->format == BUBBLE_LIGHT && has_heavy_bubble(hunter)) return 0;
         if (effect->format == BUBBLE_HEAVY && !has_heavy_bubble(hunter)) return 0;
         frames = read_frame_timer(hunter + effect->offset);
-        if (effect->format == DEFENSE_DOWN && !(frames > 0)) {
-            *slot = 0x28c8;
+        if ((effect->format == DEFENSE_DOWN || effect->format == RESISTANCE_DOWN) && !(frames > 0)) {
+            *slot -= 4;
             frames = read_frame_timer(hunter + *slot);
         }
     }
@@ -418,16 +506,48 @@ void game_update_timers(void)
     }
 }
 
+static GameTimer counter(unsigned current, unsigned maximum)
+{
+    if (!current || current > maximum) return (GameTimer){0};
+    return (GameTimer){.kind = COUNTER, .current = current, .maximum = maximum,
+                       .fraction = (float)current / (float)maximum};
+}
+
 GameTimer game_timer(uintptr_t hunter, unsigned effect_index, int climate)
 {
     const TimerState *state = &timers[effect_index];
-    if (!hunter || hunter != timer_hunter || state->total <= 0) return (GameTimer){0, 0};
+    if (!hunter || hunter != timer_hunter) return (GameTimer){0};
     const enum TimerFormat format = effects[effect_index].format;
+    const uintptr_t address = hunter + effects[effect_index].offset;
+    switch (format) {
+    case BLAST:
+        // The explosion clears strength even if evade points remain.
+        if (read_short(hunter + 0x28e0) <= 0) return (GameTimer){0};
+        return counter(read_byte(address), 6);
+    case BLEED:
+        return counter(read_byte(address), 4);
+    case FRENZY: {
+        const int level = read_short(address);
+        if (level >= 100 || read_frame_timer(hunter + 0x2988) > 0 ||
+            read_frame_timer(hunter + 0x2990) > 0) return (GameTimer){0};
+        return counter((unsigned)level, 100);
+    }
+    case ASLEEP:
+        if (damage_action(hunter) == 0x1d && read_byte(hunter + ACTION_PHASE) < 2)
+            return (GameTimer){.kind = STATUS_ONLY};
+        break;
+    case LEECHES:
+        // This mask records attachments, not the interval between HP ticks.
+        return read_word(address) ? (GameTimer){.kind = STATUS_ONLY} : (GameTimer){0};
+    default:
+        break;
+    }
+    if (state->total <= 0) return (GameTimer){0};
     float rate = 60.0f;
     if (format == DASH_JUICE && dash_drains_twice_as_fast(hunter)) rate = 120.0f;
 
     // The engine spends 1.5 timer frames per simulation frame in extreme climates.
     if ((format == COLD_DRINK && climate == 2) ||
         (format == HOT_DRINK && climate == 4)) rate = 90.0f;
-    return (GameTimer){state->remaining / rate, state->remaining / state->total};
+    return (GameTimer){.seconds = state->remaining / rate, .fraction = state->remaining / state->total};
 }
