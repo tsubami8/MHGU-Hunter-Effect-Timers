@@ -338,6 +338,25 @@ static void format_progress(GameTimer timer, unsigned percent, char text[16])
     append_text(end, "%)");
 }
 
+static uint32_t progress_color(const Effect *effect, unsigned percent, unsigned current)
+{
+    if (effect->kind == BUFF)
+        return percent >= 51 ? HP_GREEN : (percent >= 25 ? HP_YELLOW : HP_RED);
+
+    if (effect->format == BLEED)
+        return current >= 3 ? HP_RED : (current == 2 ? HP_YELLOW : HP_GREEN);
+
+    // One normal roll removes two blast points, including a final odd point.
+    if (effect->format == BLAST)
+        return current >= 5 ? HP_RED : (current >= 3 ? HP_YELLOW : HP_GREEN);
+
+    // Frenzy builds toward onset. Other ailments count down toward recovery.
+    if (effect->format == FRENZY)
+        return percent >= 75 ? HP_RED : (percent >= 50 ? HP_YELLOW : HP_GREEN);
+
+    return percent >= 50 ? HP_RED : (percent >= 25 ? HP_YELLOW : HP_GREEN);
+}
+
 static void draw_column(uintptr_t hunter, ImDrawList *draw, ImFont *font, const Row *rows, unsigned visible,
                         float x, float y, float width, float line, float scale)
 {
@@ -362,7 +381,7 @@ static void draw_column(uintptr_t hunter, ImDrawList *draw, ImFont *font, const 
         const FrameColors frame = ailment ? ailment_frame : buff_frame;
         const float ratio = clamp(rows[i].timer.fraction, 0, 1);
         const unsigned percent = (unsigned)(ratio * 100.0f + 0.5f);
-        const uint32_t fill = percent >= 51 ? HP_GREEN : (percent >= 25 ? HP_YELLOW : HP_RED);
+        const uint32_t fill = progress_color(effect, percent, rows[i].timer.current);
         fill_rect(draw, fill_left, top, fill_left + (fill_right - fill_left) * ratio, top + line, fill);
         draw_end(draw, x, 1, cap, top, line, stroke, frame);
         draw_end(draw, right, -1, cap, top, line, stroke, frame);
@@ -474,7 +493,7 @@ EXPORT void forge_onInit(void)
     compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= LEGACY_FILTER_SLOTS &&
                  game_init(forge_mem_getMainTextAddr());
     forge_log(compatible ? 1 : 2, "[Hunter Effect Timers] %s",
-              compatible ? "v0.7.0, MHGU 1.4.0 profile active" : "Unsupported game build");
+              compatible ? "v0.7.2, MHGU 1.4.0 profile active" : "Unsupported game build");
     if (!compatible) return;
     item_tracking = game_track_item_use();
     forge_log(item_tracking ? 1 : 2, "[Hunter Effect Timers] %s",
