@@ -51,9 +51,23 @@ typedef struct {
 
 static const FrameColors buff_frame = {RGBA(70, 130, 230, 200), RGBA(12, 24, 49, 230)};
 static const FrameColors ailment_frame = {RGBA(225, 88, 99, 225), RGBA(58, 20, 29, 235)};
-// Recomp resolves this shipped file through the active mod's RomFS, including renamed folders.
-static const char settings_path[] = "app:/nativeNX/plugins/mhgu_effect_timers.cfg";
-static const char legacy_settings_path[] = "mhgu_effect_timers.cfg";
+
+extern int forge_fs_mountSaveData(void);
+extern void forge_fs_unmountSaveData(void);
+extern int forge_fs_fileExists(const char *);
+extern int forge_fs_openFile(const char *, int, uint32_t *);
+extern int forge_fs_closeFile(uint32_t);
+extern int forge_fs_getFileSize(uint32_t, int64_t *);
+extern int forge_fs_readFile(uint32_t, int64_t, void *, uint32_t);
+extern uint32_t sdk_create(const char *, int64_t) __asm__("_ZN2nn2fs10CreateFileEPKcx");
+extern uint32_t sdk_write(uint32_t, int64_t, const void *, uint32_t, const uint32_t *)
+    __asm__("_ZN2nn2fs9WriteFileENS0_10FileHandleExPKvjRKNS0_11WriteOptionE");
+extern uint32_t sdk_commit(const char *) __asm__("_ZN2nn2fs14CommitSaveDataEPKc");
+
+extern uint32_t sdk_resize(uint32_t, int64_t) __asm__("_ZN2nn2fs11SetFileSizeENS0_10FileHandleEx");
+static const char settings_path[] = "savedata:/mhgu_effect_timers.cfg";
+static const char legacy_settings_path[] = "app:/nativeNX/plugins/mhgu_effect_timers.cfg";
+static bool loaded;
 static Settings settings;
 static bool pending_save, save_failed, compatible, item_tracking, chinese;
 static bool preview = true, editing_settings;
@@ -111,30 +125,40 @@ static uint8_t *effect_visibility(unsigned index)
 
 static bool read_settings(const char *path, Settings *stored)
 {
-    ImFileHandle file = igImFileOpen(path, "rb");
-    if (!file) return false;
-
+    uint32_t file;
+    if (!forge_fs_openFile(path, 1, &file)) return false;
+    int64_t size;
     const size_t file_sizes[] = {0, offsetof(Settings, row_height), offsetof(Settings, row_height),
                                 offsetof(Settings, split_columns), offsetof(Settings, extra_effects),
                                 offsetof(Settings, extra_effects) + LEGACY_FILTER_SLOTS - ITEM_FILTER_START,
                                 sizeof(Settings)};
     const size_t version_size = sizeof(stored->version);
-    bool read = igImFileRead(&stored->version, version_size, 1, file) == 1 &&
+    bool read = forge_fs_getFileSize(file, &size) && size >= (int64_t)version_size &&
+                forge_fs_readFile(file, 0, &stored->version, version_size) &&
                 stored->version >= 1 && stored->version <= SETTINGS_VERSION &&
-                igImFileRead((char *)stored + version_size,
-                             file_sizes[stored->version] - version_size, 1, file) == 1;
-    igImFileClose(file);
+                size >= (int64_t)file_sizes[stored->version] &&
+                forge_fs_readFile(file, version_size, (char *)stored + version_size,
+                                  file_sizes[stored->version] - version_size);
+    forge_fs_closeFile(file);
     return read;
 }
 
 static void load_settings(void)
 {
-    defaults();
+    if (loaded || !forge_fs_mountSaveData()) return;
     Settings stored;
-    if (!read_settings(settings_path, &stored)) {
-        if (!read_settings(legacy_settings_path, &stored)) return;
-        pending_save = true;
+    const bool exists = forge_fs_fileExists(settings_path);
+    const bool valid = exists ? read_settings(settings_path, &stored) :
+                       (forge_fs_fileExists(legacy_settings_path) && read_settings(legacy_settings_path, &stored));
+    forge_fs_unmountSaveData();
+    loaded = true;
+    defaults();
+    pending_save = !exists;
+    if (!valid) {
+        if (exists) forge_log(2, "[Hunter Effect Timers] Cannot read saved settings; automatic migration skipped");
+        return;
     }
+    forge_log(1, "[Hunter Effect Timers] Loaded %s (version %u, scale %d)", exists ? settings_path : legacy_settings_path, stored.version, stored.scale);
 
     settings.x = (int)clamp(stored.x, 0, 100);
     settings.y = (int)clamp(stored.y, 0, 100);
@@ -165,11 +189,20 @@ static void load_settings(void)
 
 static void save_settings(void)
 {
-    ImFileHandle file = igImFileOpen(settings_path, "r+b");
     bool written = false;
-    if (file) {
-        written = igImFileWrite(&settings, sizeof(settings), 1, file) == 1;
-        written = igImFileClose(file) && written;
+    if (loaded && forge_fs_mountSaveData()) {
+        uint32_t file;
+        if ((forge_fs_fileExists(settings_path) || sdk_create(settings_path, sizeof settings) == 0) &&
+            forge_fs_openFile(settings_path, 2, &file)) {
+            const uint32_t flush = 1;
+            int64_t size;
+            written = forge_fs_getFileSize(file, &size) &&
+                      (size == sizeof settings || sdk_resize(file, sizeof settings) == 0) &&
+                      sdk_write(file, 0, &settings, sizeof settings, &flush) == 0;
+            forge_fs_closeFile(file);
+            if (written) written = sdk_commit("savedata") == 0;
+        }
+        forge_fs_unmountSaveData();
     }
     pending_save = false;
     save_failed = !written;
@@ -493,7 +526,7 @@ EXPORT void forge_onInit(void)
     compatible = effect_count <= MAX_EFFECTS && ITEM_FILTER_START + item_count <= LEGACY_FILTER_SLOTS &&
                  game_init(forge_mem_getMainTextAddr());
     forge_log(compatible ? 1 : 2, "[Hunter Effect Timers] %s",
-              compatible ? "v0.7.2, MHGU 1.4.0 profile active" : "Unsupported game build");
+              compatible ? "v0.7.3, MHGU 1.4.0 profile active" : "Unsupported game build");
     if (!compatible) return;
     item_tracking = game_track_item_use();
     forge_log(item_tracking ? 1 : 2, "[Hunter Effect Timers] %s",
@@ -516,6 +549,8 @@ EXPORT void forge_onImGuiInit(void *ctx, void *alloc, void *free)
 
 EXPORT void forge_onImGuiRender(void)
 {
+    load_settings();
+    if (!loaded) return;
     update_language();
     if (!igTreeNode_Str(
             label("Hunter Effect Timers###hunter_effect_timers", "猎人状态计时器###hunter_effect_timers"))) return;
@@ -566,6 +601,8 @@ EXPORT void forge_onImGuiRender(void)
 
 EXPORT void forge_onImGuiFreeRender(void)
 {
+    load_settings();
+    if (!loaded) return;
     const bool menu_open = forge_graphics_isMenuVisible();
     const bool example = menu_open && editing_settings && preview;
     if ((!menu_open || !editing_settings) && pending_save) save_settings();

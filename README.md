@@ -1,14 +1,14 @@
-# 猎人状态计时器 v0.7.2
-适用于游戏数据为 MHGU 1.4.0、内置 Forge 2.0 的 Windows 版 MHGU Recomp。
+# 猎人状态计时器 v0.7.3
+适用于游戏数据为 MHGU 1.4.0、内置 Forge 2.0 的 Windows 版 MHGU Recomp 和 MHGUXX-Relink。
 
 ## 下载
 
-从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.7.2.zip`（解压后把 `EffectTimers` 放进 `mods\`）。源码在本仓库 `source/`。
+从 [Releases](https://github.com/tsubami8/MHGU-Hunter-Effect-Timers/releases) 下载 `MHGU-Hunter-Effect-Timers-v0.7.3.zip`。源码在本仓库的 `source/` 目录。
 
 ## 安装
 
 1. 退出游戏。
-2. 全新安装时，把压缩包中的 `EffectTimers` 放进 Recomp 的 `mods` 目录。升级时，只替换已有模组目录里的 `romfs\nativeNX\plugins\hunter_effect_timers.nro`，让新版沿用已有的 `mhgu_effect_timers.cfg`。从配置仍在 Recomp 根目录的旧版升级时，可把配置移到插件旁。全新安装时使用压缩包附带的配置文件。
+2. 首次安装时，将压缩包中的 `EffectTimers` 放入 `mods` 目录。升级时只替换原模组目录中的 `romfs/nativeNX/plugins/hunter_effect_timers.nro`，保留旁边的 `mhgu_effect_timers.cfg` 供首次导入。
 3. 启动游戏。按 `Insert` 打开 Forge，展开 **Plugin UI → 猎人状态计时器**。英文界面中的名称为 **Hunter Effect Timers**。如果自定义了 Forge 的菜单按键，请用对应的按键。
 
 手柄可从 Recomp 的 **设置 → 模组 → 打开 Forge 菜单** 进入。
@@ -26,7 +26,7 @@
 - **按道具名称筛选** 包含四种片手剑刃药。**持续类狩技** 按招式开关，**异常状态** 里可逐项开关新增的 15 个条目。毒的三个等级共用中毒开关，防御力下降和每一种属性异常各自的大小等级共用开关。旧版配置会沿用原有筛选，新条目默认开启。
 - **通用增益效果** 包含装备技能「刚刃打磨」和「杀手锏」，技能实际触发后出现倒计时。
 - 展开模组设置时可预览位置、大小、排序和筛选结果。
-- 收起设置或关闭 Forge 菜单时会保存，也可以点 **保存设置**。设置保存在模组自己的 `romfs\nativeNX\plugins\mhgu_effect_timers.cfg`，与插件同目录。若先解压了压缩包的初始配置，插件首次启动时会从根目录的有效旧配置导入，导入后即可移走根目录的旧文件。
+- 收起设置、关闭 Forge 菜单或点击保存设置后写入 savedata:/mhgu_effect_timers.cfg。没有存档配置时会导入插件旁的旧配置，找不到则创建默认配置。共用 save_0 的客户端也共用计时器设置。
 
 增益用蓝框，异常状态用偏红的警示框，两者采用相同的阶梯端框。相邻行共用分隔线，与异常行相邻的分隔线显示为红色。倒计时和解除点数减少时，填充条缩短。狂龙感染值增加时，填充条变长。倒计时按整数百分比变色，计数类状态按当前点数变色。
 
@@ -91,7 +91,7 @@
 
 ## 卸载
 
-退出游戏后，从 `mods` 中移除计时器模组文件夹，配置也会随文件夹移除。要继续使用模组并恢复原始设置，请在 Forge 菜单中点 **恢复默认**。
+退出后移除模组文件夹即可卸载。存档目录内的计时器配置会保留。可在 Forge 菜单恢复默认设置。
 
 ## 源码
 
@@ -101,7 +101,7 @@
 python source/build.py --output "EffectTimers/romfs/nativeNX/plugins/hunter_effect_timers.nro"
 ```
 
-首次安装自行构建的插件时，将 `source/mhgu_effect_timers.cfg` 一并复制到插件所在目录。
+构建产物仅需 NRO 文件。
 
 可用 `--clang`、`--lld` 指定对应的可执行文件。此项目使用 [MHGU Forge](https://github.com/Fexty12573/forge) 的插件 ABI，参考 [MHGU Recomp](https://github.com/morerokk/MHGURecomp/blob/master/docs/STATUS.md) 的游戏结构和计时说明，并对照 MHGU 1.4.0 游戏代码确认字段。
 

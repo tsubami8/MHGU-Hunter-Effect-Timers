@@ -35,7 +35,7 @@ jobs:
         run: |
           plugin_dir="package/EffectTimers/romfs/nativeNX/plugins"
           mkdir -p "$plugin_dir"
-          cp build/hunter_effect_timers.nro source/mhgu_effect_timers.cfg "$plugin_dir/"
+          cp build/hunter_effect_timers.nro "$plugin_dir/"
           cd package
           zip -9 -r "../MHGU-Hunter-Effect-Timers-${{ github.ref_name }}.zip" "EffectTimers"
           cd ..

@@ -37,10 +37,4 @@ bool igButton(const char *label, ImVec2 size);
 void igSameLine(float offset, float spacing);
 void igTextUnformatted(const char *text, const char *end);
 
-typedef void *ImFileHandle;
-ImFileHandle igImFileOpen(const char *path, const char *mode);
-bool igImFileClose(ImFileHandle file);
-uint64_t igImFileRead(void *data, uint64_t size, uint64_t count, ImFileHandle file);
-uint64_t igImFileWrite(const void *data, uint64_t size, uint64_t count, ImFileHandle file);
-
 #endif
